@@ -9,11 +9,11 @@ heavy items can be carried and vehicles are easier to push.
 Built for the game's **beta** branch, `2024.11.26b` — the build [TLD RevaMP](https://tldrevamp.com) runs on.
 It needs no RevaMP code and loads on a plain BepInEx 5 install too.
 
-**Version 0.1.0.** The five field names it writes were checked against this exact build, nothing else.
+**Version 0.2.0.** The six field names it writes were checked against this exact build, nothing else.
 
 ## What it changes
 
-Five numbers on the local player; all of them are public fields the game already reads every frame:
+Six numbers on the local player; all of them are public fields the game already reads every frame:
 
 | Field | What it does | Vanilla | Default |
 | --- | --- | --- | --- |
@@ -22,6 +22,7 @@ Five numbers on the local player; all of them are public fields the game already
 | `fpscontroller.dropDist` | How far the item may lag before it is dropped | 1.25 | 4 |
 | `mainscript.pushForce` | Push force for `pushablescript.Push` (cars, carts), multiplied | 500 | ×3 |
 | `fpscontroller.pushgripForce` | Push-grip force (grab a vehicle and walk it), multiplied | 300 | ×3 |
+| `fpscontroller.throwForceM` | Speed of the **charged** throw (hold F, release), multiplied | 1000 | ×2 |
 
 **No Harmony patches.** Nothing in the game is wrapped or replaced, so no game method can break because of
 this mod. No game files are modified and no save data is touched.
@@ -65,20 +66,49 @@ HoldSpeed = 12
 DropDistance = 4
 PushMultiplier = 3
 PushGripMultiplier = 3
+ThrowMultiplier = 2
 ```
 
 `CarryMaxKg` below 1200 cannot lift a car (about 1.2 t): `weightM` stays 0. Values are clamped in code
-(1–100000 for mass, 0.1–1000 for speeds, 1–1000 for multipliers), and the mod never makes the player weaker
-than vanilla: a value below the game's own is raised to it.
+(1–100000 for mass, 0.1–1000 for speeds, 1–1000 for multipliers, 1–100 for the throw), and the mod never makes
+the player weaker than vanilla: a value below the game's own is raised to it.
+
+## Throwing
+
+`fpscontroller.Drop` has two branches:
+
+```
+throwForce > minThrowForce   ->  pickupable.Drop(Th.forward * throwForce * throwForceM)
+otherwise                    ->  pickupable.Drop()        // just let go, vanilla distance
+```
+
+`throwForce` charges while F is held, from 0.2 up to 1, and drops back to 0 on release. So the **charged** throw
+is `throwForce * throwForceM`, and `throwForceM` is what `ThrowMultiplier` scales — a tap-drop (`throwForce` still
+at or below `minThrowForce`) takes the second branch and is exactly as vanilla.
+
+`pickupable.Drop(Vector3)` applies it as a velocity change: `RB.velocity = v1 + throwForce * Time.fixedDeltaTime /
+RB.mass`. That is why the effect is much larger on light items than on a 45 kg tank — and why a heavy object
+needs a bigger multiplier if you want it to fly.
 
 ## Verified in game
 
 Same save, a 90 kg water tank (`Bus02Tank`) — vanilla `weightM = 0` (cannot be lifted), after the mod `weightM = 1`:
 
 ```
-[Info   :More Strength] More Strength 0.1.0 loaded: carry 500 kg, push x3
-[Info   :More Strength] applied to player: maxWeight 85 -> 500, hold 6 -> 12, dropDist 1.25 -> 4, pushForce 500 -> 1500, pushgrip 300 -> 900
+[Info   :More Strength] More Strength 0.2.0 loaded: carry 500 kg, push x3
+[Info   :More Strength] applied to player: maxWeight 85 -> 500, hold 6 -> 12, dropDist 1.25 -> 4, pushForce 500 -> 1500, pushgrip 300 -> 900, throwForceM 1000 -> 2000
 ```
+
+The throw was measured with a diagnostic plugin that holds an item, sets `throwForce` to a full charge, drops it
+and reads the body velocity back:
+
+```
+ThrowMultiplier 1:  throwForceM=1000  after drop rbVel=(-19.75, 0.00, 3.13)
+ThrowMultiplier 3:  throwForceM=3000  after drop rbVel=(-59.26, 0.00, 9.39)
+```
+
+Exactly ×3 on the impulse, which is the number `fpscontroller.Drop` uses — and a plain tap-drop never reaches
+that branch.
 
 ## How it works
 
